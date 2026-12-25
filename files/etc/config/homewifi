@@ -1,0 +1,2 @@
+config homewifi 'main'
+	option combine '0'
