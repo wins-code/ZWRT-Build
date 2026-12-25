@@ -1,18 +1,29 @@
-# Fix ZXHN F7615TV3 (China Telecom vid=142) read-only partition offsets
-# Target: fxfall/ZWRT next @ 048520e8 (PR #595)
+# Fix ZXHN F7615TV3 (China Telecom vid=142) read-only partition offsets + PCIe1 disable
+# Target: fxfall/ZWRT next @ f12059ad (PR #595)
 # File: target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
 #
 # Apply in cloud build AFTER cloning upstream ZWRT, BEFORE make:
 #   git apply --recount patches/zte_f7615tv3_dts.patch
 #
-# Verified on live device (/proc/mtd + /sys/class/mtd/mtd*/offset):
+# Hunk 1 (partition offsets, verified on live device):
 #   u-boot 3M @0x00000000 / others 2M @0x00300000
 #   parameter tags 4M @0x00500000 / wlan 4M @0x00900000
 #   usercfg 8M @0x00d00000 / dbus 2M @0x0150000
 # Total read-only boundary stays 0x01700000 (23 MiB), so ZWRT's
 # kernel @0x01700000 + ubi @0x02700000 + bbt_reserved @0x0ff00000 are unchanged.
-# Without this patch zte-wlan-caldata reads calibration from 0x700000 (wrong).
-# If git apply fails on whitespace/context, apply the 6-line edit manually
+#
+# Hunk 2 (Wi-Fi bring-up trial for the single-HIF TV3 BOM, 2026-12-26):
+#  - Live probe on this TV3 unit: 15200000.pcie (pcie0) link-up Gen2 x1 and
+#    enumerates 14c3:7906 (MT7916 master HIF); 15202000.pcie (pcie1) has no
+#    working endpoint and wedges in POLL_ACTIVE (its p4-6/p4-7 pads are muxed
+#    to GPIO by the LOS/WAN gpio-leds), triggering the driver's 3x stop/start
+#    link retry loop. The 7906 on pcie0 then disappears from the bus
+#    (config space all 0xFF) and mt7915e probe fails with -22 / D3cold.
+#  - MT7916's second HIF (hif2, 14c3:790a) is optional; mt76 falls back to
+#    1-HIF operation. Disable pcie1 + msi1 so the dead port is never trained
+#    or retried, and give pcie0 its explicit p4-2/p4-3 pin mux.
+#
+# If git apply fails on whitespace/context, apply the edits manually
 # per 云编译操作清单.md (section 3).
 
 --- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
@@ -55,3 +66,28 @@
  
  			/*
  			 * ZWRT standard 256 MiB 133s retention layout: preserves
+@@ -339,20 +339,22 @@
+ &msi0 {
+ 	status = "okay";
+ };
+ 
+ &pcie0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pcie0_pins>;
+ 	status = "okay";
+ };
+ 
+ &msi1 {
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &pcie1 {
+-	status = "okay";
++	status = "disabled";
+ };
+ 
+ &woe {
+ 	memory-region = <&woe_ddr_reserved>;
+ 	status = "okay";
+ };
