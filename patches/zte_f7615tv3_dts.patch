@@ -1,0 +1,57 @@
+# Fix ZXHN F7615TV3 (China Telecom vid=142) read-only partition offsets
+# Target: fxfall/ZWRT next @ 048520e8 (PR #595)
+# File: target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
+#
+# Apply in cloud build AFTER cloning upstream ZWRT, BEFORE make:
+#   git apply --recount patches/zte_f7615tv3_dts.patch
+#
+# Verified on live device (/proc/mtd + /sys/class/mtd/mtd*/offset):
+#   u-boot 3M @0x00000000 / others 2M @0x00300000
+#   parameter tags 4M @0x00500000 / wlan 4M @0x00900000
+#   usercfg 8M @0x00d00000 / dbus 2M @0x0150000
+# Total read-only boundary stays 0x01700000 (23 MiB), so ZWRT's
+# kernel @0x01700000 + ubi @0x02700000 + bbt_reserved @0x0ff00000 are unchanged.
+# Without this patch zte-wlan-caldata reads calibration from 0x700000 (wrong).
+# If git apply fails on whitespace/context, apply the 6-line edit manually
+# per 云编译操作清单.md (section 3).
+
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
+@@ -277,29 +277,28 @@
+ 				read-only;
+ 			};
+ 
+ 			partition@500000 {
+ 				label = "parameter tags";
+-				reg = <0x00500000 0x00200000>;
++				reg = <0x00500000 0x00400000>;
+ 				read-only;
+ 			};
+ 
+-			partition@700000 {
++			partition@900000 {
+ 				label = "wlan";
+-				reg = <0x00700000 0x00200000>;
++				reg = <0x00900000 0x00400000>;
+ 				read-only;
+ 			};
+ 
+-			partition@900000 {
++			partition@d00000 {
+ 				label = "usercfg";
+-				reg = <0x00900000 0x00800000>;
++				reg = <0x00d00000 0x00800000>;
+ 				read-only;
+ 			};
+ 
+-			partition@1100000 {
+-				label = "middle";
+-				reg = <0x01100000 0x00600000>;
++			partition@1500000 {
++				label = "dbus";
++				reg = <0x01500000 0x00200000>;
+ 				read-only;
+ 			};
+ 
+ 			/*
+ 			 * ZWRT standard 256 MiB 133s retention layout: preserves
