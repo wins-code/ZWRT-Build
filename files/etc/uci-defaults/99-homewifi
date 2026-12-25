@@ -1,0 +1,121 @@
+#!/bin/sh
+# 家庭简洁 Wi-Fi 初始化：双频合一引导（DAWN）+ 访客网络
+# 幂等：仅创建缺失的 section，不覆盖已有配置
+
+# 1. 简洁模式开关状态
+uci -q get homewifi.main >/dev/null || uci set homewifi.main=homewifi
+[ -n "$(uci -q get homewifi.main.combine)" ] || uci set homewifi.main.combine='0'
+
+# 1b. Carbon 主题：简洁模式 Wi-Fi 指向新视图；专业模式菜单保持原样
+CARBON=/www/luci-static/carbon/carbon.js
+if [ -f "$CARBON" ] && ! grep -q "network/home-wifi" "$CARBON"; then
+  sed -i "s|paths: \['network/wireless'\]|paths: ['network/home-wifi', 'network/wireless']|" "$CARBON"
+fi
+if [ -f "$CARBON" ] && ! grep -q "network\/home-wifi')" "$CARBON"; then
+  sed -i "/const navMode = (C.mode.get() === 'simple'/a\\    if (navMode === 'pro') { model = Object.assign({}, model, { categories: (model.categories || []).map((c) => Object.assign({}, c, { children: (c.children || []).filter((ch) => ch.path !== model.root + '\/network\/home-wifi') })) }); }" "$CARBON"
+fi
+
+# 2. 访客网桥与接口（192.168.2.0/24，独立于 LAN）
+if ! uci -q get network.guest >/dev/null; then
+  uci set network.br_guest=device
+  uci set network.br_guest.name='br-guest'
+  uci set network.br_guest.type='bridge'
+  uci set network.br_guest.vlan_filtering='0'
+  uci set network.guest=interface
+  uci set network.guest.device='br-guest'
+  uci set network.guest.proto='static'
+  uci set network.guest.ipaddr='192.168.2.1'
+  uci set network.guest.netmask='255.255.255.0'
+fi
+
+# 3. 访客 DHCP
+if ! uci -q get dhcp.guest >/dev/null; then
+  uci set dhcp.guest=dhcp
+  uci set dhcp.guest.interface='guest'
+  uci set dhcp.guest.start='100'
+  uci set dhcp.guest.limit='100'
+  uci set dhcp.guest.leasetime='2h'
+  uci set dhcp.guest.dhcpv4='server'
+  uci set dhcp.guest.dhcpv6='disabled'
+  uci set dhcp.guest.ra='disabled'
+fi
+
+# 4. 访客防火墙区（默认禁止访问 LAN 与本机管理端口）
+if ! uci -q get firewall.guest >/dev/null; then
+  uci set firewall.guest=zone
+  uci set firewall.guest.name='guest'
+  uci add_list firewall.guest.network='guest'
+  uci set firewall.guest.input='REJECT'
+  uci set firewall.guest.output='ACCEPT'
+  uci set firewall.guest.forward='REJECT'
+fi
+guest_rule() {
+  local name="$1"; shift
+  local found=0
+  for s in $(uci -q show firewall | cut -d= -f1 | cut -d. -f2); do
+    [ "$(uci -q get firewall.$s.name)" = "$name" ] && found=1 && break
+  done
+  [ "$found" -eq 0 ] || return 0
+  local sid
+  sid="$(uci add firewall rule)"
+  uci set firewall.$sid.name="$name"
+  uci set firewall.$sid.src='guest'
+  while [ "$#" -ge 2 ]; do
+    uci set firewall.$sid."$1"="$2"
+    shift 2
+  done
+  uci set firewall.$sid.target='ACCEPT'
+}
+guest_rule 'Allow-Guest-DHCP' proto udp dest_port 67
+guest_rule 'Allow-Guest-DNS' proto udp dest_port 53
+guest_rule 'Allow-Guest-DNS-TCP' proto tcp dest_port 53
+guest_rule 'Allow-Guest-LAN' dest lan disabled 1
+if ! uci -q show firewall | grep -q "firewall.@forwarding\[.*\].src='guest'"; then
+  uci set firewall.@forwarding[-1]=forwarding
+  uci set firewall.@forwarding[-1].src='guest'
+  uci set firewall.@forwarding[-1].dest='wan'
+fi
+
+# 5. 访客无线接口（默认关闭，AP 隔离）
+if ! uci -q get wireless.guest_2g >/dev/null; then
+  uci set wireless.guest_2g=wifi-iface
+  uci set wireless.guest_2g.device='radio0'
+  uci set wireless.guest_2g.network='guest'
+  uci set wireless.guest_2g.mode='ap'
+  uci set wireless.guest_2g.ssid='ZWRT-Guest'
+  uci set wireless.guest_2g.encryption='psk2'
+  uci set wireless.guest_2g.key='Guest@2026'
+  uci set wireless.guest_2g.isolate='1'
+  uci set wireless.guest_2g.disabled='1'
+fi
+if ! uci -q get wireless.guest_5g >/dev/null; then
+  uci set wireless.guest_5g=wifi-iface
+  uci set wireless.guest_5g.device='radio1'
+  uci set wireless.guest_5g.network='guest'
+  uci set wireless.guest_5g.mode='ap'
+  uci set wireless.guest_5g.ssid='ZWRT-Guest'
+  uci set wireless.guest_5g.encryption='psk2'
+  uci set wireless.guest_5g.key='Guest@2026'
+  uci set wireless.guest_5g.isolate='1'
+  uci set wireless.guest_5g.disabled='1'
+fi
+
+# 6. DAWN 频段引导（仅在 dawn 已安装时）
+if uci -q get dawn.@metric[0] >/dev/null; then
+  uci set dawn.@metric[0].eval_probe_req='1'
+  uci set dawn.@metric[0].eval_auth_req='1'
+  uci set dawn.@metric[0].eval_assoc_req='1'
+  uci set dawn.@metric[0].set_hostapd_nr='1'
+  uci set dawn.@metric[0].kicking='3'
+  uci set dawn.@metric[0].kicking_threshold='20'
+  uci set dawn.@metric[0].deny_auth_reason='1'
+  uci set dawn.@metric[0].deny_assoc_reason='17'
+fi
+
+uci commit homewifi
+uci commit network
+uci commit dhcp
+uci commit firewall
+uci commit wireless
+uci -q commit dawn
+exit 0
