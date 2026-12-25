@@ -1,0 +1,13 @@
+{
+  "admin/network/home-wifi": {
+    "title": "Wi-Fi",
+    "order": 15,
+    "action": {
+      "type": "view",
+      "path": "home-wifi/overview"
+    },
+    "depends": {
+      "acl": [ "luci-mod-network-config" ]
+    }
+  }
+}
