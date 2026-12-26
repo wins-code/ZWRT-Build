@@ -561,13 +561,15 @@ jobs:
           cd "$BUILD_DIR/repo"
           make download -j"$(nproc)" || make download -j1 V=s
           # 清理下载失败留下的极小错误页/空文件，避免被 dl 缓存复用
-          find dl -size -1024c -exec rm -f {} \;
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: 编译固件
         if: ${{ !inputs.check_only }}
         run: |
           set -euo pipefail
           cd "$BUILD_DIR/repo"
+          # 清理 dl 缓存中的 go-mod-cache：旧规则曾误删其内部小 .go 文件，Go 见目录在不会重解压 zip
+          rm -rf dl/go-mod-cache
           export CCACHE_DIR="$PWD/.ccache"
           mkdir -p "$CCACHE_DIR"
           ccache -z || true
