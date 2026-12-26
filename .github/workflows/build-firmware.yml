@@ -282,6 +282,7 @@ jobs:
             [ -e "$cfg/$f" ] || continue
             cp -v "$cfg/$f" .
           done
+          cp -v "$cfg/plugins-${DEVICE}.conf" . 2>/dev/null || true
           if [ -d "$cfg/files" ]; then
             mkdir -p files
             cp -a "$cfg/files/." files/
