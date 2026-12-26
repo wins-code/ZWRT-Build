@@ -468,6 +468,15 @@ jobs:
 
           echo "=== 待应用 ==="; cat plugin-extra.config
           cat plugin-extra.config >> .config
+          # ruby 在 aarch64 上默认开启 YJIT，会经 RUBY_ENABLE_YJIT:rust/host 拉入 host 版 rust 源码编译，
+          # 交叉编译下 YJIT 本身不可用，且 rust/host 在 CI 上编译失败；这里显式关闭并校验。
+          sed -i -e '/^CONFIG_RUBY_ENABLE_YJIT=/d' -e '/^# CONFIG_RUBY_ENABLE_YJIT is not set/d' .config
+          echo "# CONFIG_RUBY_ENABLE_YJIT is not set" >> .config
+          make defconfig
+          if grep -q '^CONFIG_RUBY_ENABLE_YJIT=y' .config; then
+            echo "::error::CONFIG_RUBY_ENABLE_YJIT 仍为 y，rust/host 会被拉入导致编译失败"
+            exit 1
+          fi
           make defconfig
 
           rc=0
