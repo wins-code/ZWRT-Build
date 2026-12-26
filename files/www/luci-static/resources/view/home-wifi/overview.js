@@ -331,9 +331,12 @@ return view.extend({
         const lvl = power ? power.value : 'high';
         const dbm = (radio === G.radio2 ? P2 : P5)[lvl];
         uci.set('wireless', radio, 'txpower', String(dbm));
-        uci.set('wireless', iface, '80211k', '1');
-        uci.set('wireless', iface, '80211v', '1');
-        uci.set('wireless', iface, '80211r', '1');
+        uci.unset('wireless', iface, '80211k');
+        uci.unset('wireless', iface, '80211v');
+        uci.unset('wireless', iface, '80211r');
+        uci.set('wireless', iface, 'ieee80211k', '1');
+        uci.set('wireless', iface, 'bss_transition', '1');
+        uci.set('wireless', iface, 'ieee80211r', '1');
       }
       uci.set('homewifi', 'main', 'combine', '1');
     } else {
@@ -369,9 +372,12 @@ return view.extend({
         uci.set('wireless', r[0], 'disabled', (enabled && enabled.checked) ? '0' : '1');
         const lvl = power ? power.value : 'high';
         uci.set('wireless', r[0], 'txpower', String(r[3][lvl]));
-        uci.set('wireless', r[1], '80211k', '1');
-        uci.set('wireless', r[1], '80211v', '1');
-        uci.set('wireless', r[1], '80211r', '1');
+        uci.unset('wireless', r[1], '80211k');
+        uci.unset('wireless', r[1], '80211v');
+        uci.unset('wireless', r[1], '80211r');
+        uci.set('wireless', r[1], 'ieee80211k', '1');
+        uci.set('wireless', r[1], 'bss_transition', '1');
+        uci.set('wireless', r[1], 'ieee80211r', '1');
       }
       uci.set('homewifi', 'main', 'combine', '0');
     }
@@ -405,8 +411,14 @@ return view.extend({
     if (G.lanRuleId)
       uci.set('firewall', G.lanRuleId, 'disabled', (gLan && gLan.checked) ? '0' : '1');
 
-    return ui.changes.apply()
-      .catch(function(e) { ui.addNotification(null, E('p', e.message)); });
+    ui.addNotification(null, E('p', '正在保存并应用 Wi-Fi 设置…'));
+    return uci.save()
+      .then(function() {
+        ui.changes.apply(false);
+      })
+      .catch(function(e) {
+        ui.addNotification(null, E('p', '保存失败：' + ((e && e.message) ? e.message : e)));
+      });
   },
 
   poll_status: function(data) {
