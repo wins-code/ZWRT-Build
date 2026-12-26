@@ -100,16 +100,20 @@ if ! uci -q get wireless.guest_5g >/dev/null; then
   uci set wireless.guest_5g.disabled='1'
 fi
 
-# 6. DAWN 频段引导（仅在 dawn 已安装时）
+# 6. DAWN 频段引导（仅在 dawn 已安装时）：不拦截探针/认证、不踢用户，仅温和维护邻居报告
 if uci -q get dawn.@metric[0] >/dev/null; then
-  uci set dawn.@metric[0].eval_probe_req='1'
-  uci set dawn.@metric[0].eval_auth_req='1'
-  uci set dawn.@metric[0].eval_assoc_req='1'
+  uci set dawn.@metric[0].eval_probe_req='0'
+  uci set dawn.@metric[0].eval_auth_req='0'
+  uci set dawn.@metric[0].eval_assoc_req='0'
   uci set dawn.@metric[0].set_hostapd_nr='1'
-  uci set dawn.@metric[0].kicking='3'
-  uci set dawn.@metric[0].kicking_threshold='20'
+  uci set dawn.@metric[0].kicking='0'
+  uci set dawn.@metric[0].kicking_threshold='-65'
+  uci set dawn.@metric[0].bandwidth_threshold='0'
   uci set dawn.@metric[0].deny_auth_reason='1'
   uci set dawn.@metric[0].deny_assoc_reason='17'
+  uci -q delete dawn.global.update_beacon_reports
+  uci -q get dawn.@times[0] >/dev/null || uci set dawn.times=times
+  uci set dawn.@times[0].update_beacon_reports='60'
 fi
 
 uci commit homewifi
@@ -118,4 +122,21 @@ uci commit dhcp
 uci commit firewall
 uci commit wireless
 uci -q commit dawn
+
+# 7. 仅 F7615TV3 单机使用：关闭 ZMesh 自启避免与 DAWN 冲突，并预设本仓库在线升级源
+BOARD="$(cat /tmp/sysinfo/board_name 2>/dev/null)"
+if [ "$BOARD" = "zte,f7615tv3" ]; then
+  uci -q set zmesh.global.enabled='0'
+  uci -q commit zmesh
+  for svc in zmesh-sched zmesh-backhaul zmeshd; do
+    if [ -x "/etc/init.d/$svc" ]; then
+      "/etc/init.d/$svc" stop >/dev/null 2>&1
+      "/etc/init.d/$svc" disable >/dev/null 2>&1
+    fi
+  done
+  uci -q set zwrt_update.main.repository='wins-code/ZWRT-Build'
+  uci -q set zwrt_update.main.api_base='https://api.github.com'
+  uci -q set zwrt_update.main.download_base='https://ghfast.top/https://github.com'
+  uci -q commit zwrt_update
+fi
 exit 0
