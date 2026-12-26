@@ -91,3 +91,8 @@
  	memory-region = <&woe_ddr_reserved>;
  	status = "okay";
  };
+@@ -247,3 +247,4 @@
+ &pon_port {
+ 	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
++	zte,supported-pon-modes = "xgpon", "gpon", "10gepon_asym";
+ };
