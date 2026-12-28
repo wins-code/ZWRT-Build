@@ -75,6 +75,10 @@ on:
         description: 'F7615TV3'
         type: boolean
         default: false
+      dev_zte_f7600t:
+        description: 'F7600T V1.1 (itb only)'
+        type: boolean
+        default: false
       dev_zte_g7615v2:
         description: 'G7615V2'
         type: boolean
@@ -149,6 +153,7 @@ jobs:
           D16: ${{ inputs.dev_zte_f7615mv3 }}
           D17: ${{ inputs.dev_zte_f7615mv30 }}
           D18: ${{ inputs.dev_zte_f7615tv3 }}
+          D19: ${{ inputs.dev_zte_f7600t }}
         run: |
           set -euo pipefail
           list=""
@@ -170,6 +175,7 @@ jobs:
           [ "$D16" = "true" ] && list="$list zte_f7615mv3"
           [ "$D17" = "true" ] && list="$list zte_f7615mv30"
           [ "$D18" = "true" ] && list="$list zte_f7615tv3"
+          [ "$D19" = "true" ] && list="$list zte_f7600t"
 
           # 回落只对定时触发生效：手动触发全不勾是「没想好」，不是「要默认四台」
           if [ -z "${list// /}" ]; then
@@ -299,6 +305,19 @@ jobs:
           git apply --recount "$GITHUB_WORKSPACE/cfg/patches/zte_f7615tv3_dts.patch"
           grep -q 'reg = <0x00900000 0x00400000>;' target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
 
+      - name: 注入 F7600T 板级两文件（ZX279131）
+        if: ${{ matrix.device == 'zte_f7600t' }}
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          mkdir -p target/linux/zx279131/files/arch/arm64/boot/dts/zte
+          mkdir -p target/linux/zx279131/image/boards
+          cp -v "$GITHUB_WORKSPACE/cfg/patches/zx279131-zte-f7600t.dts" \
+            target/linux/zx279131/files/arch/arm64/boot/dts/zte/zx279131-zte-f7600t.dts
+          cp -v "$GITHUB_WORKSPACE/cfg/patches/zte_f7600t.mk" \
+            target/linux/zx279131/image/boards/zte_f7600t.mk
+          grep -q 'define Device/zte_f7600t' target/linux/zx279131/image/boards/zte_f7600t.mk
+
       - name: 追加额外 feeds（可选）
         run: |
           set -euo pipefail
@@ -421,16 +440,23 @@ jobs:
           cd "$BUILD_DIR/repo"
           # CONFIG_CCACHE 依赖 CONFIG_DEVEL，两行必须同时写入，否则 make defconfig 会静默清掉 CCACHE
           cat > .config <<EOF
-          CONFIG_TARGET_zte=y
-          CONFIG_TARGET_zte_zx279133=y
-          CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y
           CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
           EOF
+          if [ "${DEVICE}" = "zte_f7600t" ]; then
+            printf 'CONFIG_TARGET_zx279131=y\nCONFIG_TARGET_zx279131_generic_DEVICE_%s=y\n' "$DEVICE" >> .config
+          else
+            printf 'CONFIG_TARGET_zte=y\nCONFIG_TARGET_zte_zx279133=y\nCONFIG_TARGET_zte_zx279133_DEVICE_%s=y\n' "$DEVICE" >> .config
+          fi
           make defconfig
-          grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y" .config \
-            || { echo "::error::机型 ${DEVICE} 未生效：名称拼错，或当前源码还没有这个机型（先 Sync fork）"; exit 1; }
+          if [ "${DEVICE}" = "zte_f7600t" ]; then
+            grep -q "^CONFIG_TARGET_zx279131_generic_DEVICE_${DEVICE}=y" .config \
+              || { echo "::error::机型 ${DEVICE} 未生效：检查注入的 DTS/mk 与上游 zx279131 平台"; exit 1; }
+          else
+            grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${DEVICE}=y" .config \
+              || { echo "::error::机型 ${DEVICE} 未生效：名称拼错，或当前源码还没有这个机型（先 Sync fork）"; exit 1; }
+          fi
           echo "[OK] 机型: ${DEVICE}，默认包 $(grep -c '^CONFIG_PACKAGE_.*=y' .config) 个"
 
       - name: 应用插件清单
@@ -592,7 +618,9 @@ jobs:
           cd "$BUILD_DIR/repo"
           echo "=== df -h ==="; df -h / /mnt || true
           echo "=== du ==="; du -sh build_dir dl staging_dir bin 2>/dev/null || true
-          echo "=== 产物 ==="; find bin/targets/zte/zx279133 -maxdepth 1 -type f -printf '%s\t%p\n' 2>/dev/null | sort -n || true
+          TARGET_BIN="bin/targets/zte/zx279133"
+          [ "${DEVICE}" = "zte_f7600t" ] && TARGET_BIN="bin/targets/zx279131/generic"
+          echo "=== 产物 ==="; find "$TARGET_BIN" -maxdepth 1 -type f -printf '%s\t%p\n' 2>/dev/null | sort -n || true
 
       - name: 收集产物
         if: ${{ !inputs.check_only }}
@@ -605,7 +633,9 @@ jobs:
 
           mkdir -p upload
           shopt -s nullglob
-          files=(bin/targets/zte/zx279133/*.bin bin/targets/zte/zx279133/*.itb)
+          TARGET_BIN="bin/targets/zte/zx279133"
+          [ "${DEVICE}" = "zte_f7600t" ] && TARGET_BIN="bin/targets/zx279131/generic"
+          files=("$TARGET_BIN"/*.bin "$TARGET_BIN"/*.itb)
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::未找到固件产物，编译可能未真正完成"; exit 1
           fi
@@ -624,7 +654,7 @@ jobs:
             esac
           done
 
-          for f in bin/targets/zte/zx279133/*.manifest bin/targets/zte/zx279133/*.sha256sums; do
+          for f in "$TARGET_BIN"/*.manifest "$TARGET_BIN"/*.sha256sums; do
             [ -f "$f" ] && cp -v "$f" upload/
           done
           cp .config "upload/config-${DEVICE}.txt"
@@ -717,6 +747,10 @@ jobs:
             if [ "${DEVICE}" = "zte_f7615mv3" ]; then
               echo
               echo "> **F7615MV3 注意**：当前为 Stage-1，仅产出内存引导的 \`initramfs.itb\`，不生成 \`sysupgrade.bin\`，暂不适合直接刷入 NAND。"
+            fi
+            if [ "${DEVICE}" = "zte_f7600t" ]; then
+              echo
+              echo "> **F7600T V1.1 注意**：ZX279131 平台首版仅产出内存引导 \`initramfs.itb\`，不生成 \`sysupgrade.bin\`，仅供 U-Boot tftpboot 内存启动验证，不写 flash。"
             fi
             echo
             echo "刷机有风险，务必确认机型匹配，并保留原厂固件备份；刷入后首次登录建议立刻修改密码。"
@@ -831,20 +865,20 @@ jobs:
           # 3) 共享 dl + ccache 缓存：key 形如 zwrt-shared-<run_id>-<run_attempt>，只留最近 KEEP_CACHE 份
           jq -r --arg re '^zwrt-shared-[0-9]+-[0-9]+$' --argjson k "$KEEP_CACHE" \
             'sort_by(.createdAt) | reverse | map(select(.key | test($re))) | .[$k:] | .[].id' "$CAC" |
-          while read -r cid; do
-            [ -n "$cid" ] || continue
-            echo "  删共享 cache id=$cid"
-            gh cache delete "$cid" --repo "$repo" || \
-              echo "::warning::删除共享 cache id=$cid 失败"
+          while read -r id; do
+            [ -n "$id" ] || continue
+            echo "  删共享 cache id=$id"
+            gh cache delete "$id" --repo "$repo" || \
+              echo "::warning::删除共享 cache id=$id 失败"
           done
 
           # 4) 清理旧版按机型拆分的 dl-<device>-<run_id> / ccache-<device>-<run_id> 缓存（新流程已不再生成）
           jq -r 'sort_by(.createdAt) | reverse | map(select(.key | test("^(dl|ccache)-[a-z0-9_-]+-[0-9]+$"))) | .[].id' "$CAC" |
-          while read -r cid; do
-            [ -n "$cid" ] || continue
-            echo "  删旧版 cache id=$cid"
-            gh cache delete "$cid" --repo "$repo" || \
-              echo "::warning::删除旧版 cache id=$cid 失败"
+          while read -r id; do
+            [ -n "$id" ] || continue
+            echo "  删旧版 cache id=$id"
+            gh cache delete "$id" --repo "$repo" || \
+              echo "::warning::删除旧版 cache id=$id 失败"
           done
 
           echo "[OK] 清理完成"
