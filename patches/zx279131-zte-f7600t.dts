@@ -118,10 +118,7 @@
 	status = "okay";
 };
 
-&watchdog0 {
-	timeout-sec = <60>;
-	status = "okay";
-};
+/* watchdog0 probe fails with -EIO on this board; keep upstream disabled */
 
 &i2c0 {
 	zte,poll-mode;
@@ -192,6 +189,8 @@
 };
 
 &pcie1 {
+	/* Upstream zx279131.dtsi caps pcie1 at Gen.1; board links at Gen.2 x1 */
+	max-link-speed = <2>;
 	status = "okay";
 
 	pcie@0,0 {
