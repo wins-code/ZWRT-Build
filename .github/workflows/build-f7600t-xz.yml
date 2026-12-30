@@ -79,6 +79,21 @@ jobs:
             target/linux/zx279131/image/boards/zte_f7600t.mk
           grep -q 'define Device/zte_f7600t' target/linux/zx279131/image/boards/zte_f7600t.mk
 
+      - name: 预置 LAN IP 192.168.8.2
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          mkdir -p files/etc/uci-defaults
+          cat > files/etc/uci-defaults/98-lanip <<'EOF'
+          #!/bin/sh
+          uci set network.lan.ipaddr='192.168.8.2'
+          uci set network.lan.netmask='255.255.255.0'
+          uci commit network
+          exit 0
+          EOF
+          chmod +x files/etc/uci-defaults/98-lanip
+          grep -q '192.168.8.2' files/etc/uci-defaults/98-lanip
+
       - name: 恢复 dl + ccache 共享缓存
         uses: actions/cache/restore@v4
         with:
@@ -172,4 +187,4 @@ jobs:
           path: /mnt/wrt/repo/bin/targets/zx279131/generic/*.itb
           if-no-files-found: error
           retention-days: 30
-# Rebuild with pcie1 Gen2 DTS fix
+# Rebuild with pcie1 Gen2 DTS fix + LAN IP 192.168.8.2
