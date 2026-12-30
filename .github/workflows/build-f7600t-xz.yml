@@ -131,6 +131,17 @@ jobs:
           cp -a /tmp/openclash/luci-app-openclash package/luci-app-openclash
           rm -rf package/luci-app-openclash/.git
 
+      - name: 追加 Carbon 主题包
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          rm -rf /tmp/luci-theme-carbon
+          git clone --depth 1 https://github.com/mrjoechen/luci-theme-carbon.git /tmp/luci-theme-carbon
+          rm -rf package/luci-theme-carbon
+          cp -a /tmp/luci-theme-carbon package/luci-theme-carbon
+          rm -rf package/luci-theme-carbon/.git
+          test -f package/luci-theme-carbon/Makefile
+
       - name: 写入 .config（xz 压缩 + 单槽适配）
         run: |
           set -euo pipefail
@@ -166,6 +177,17 @@ jobs:
           done
           echo "=== 已选中包总数: $(grep -c '^CONFIG_PACKAGE_.*=y' .config) ==="
 
+      - name: 启用 Carbon 主题并设为默认
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          echo "CONFIG_PACKAGE_luci-theme-carbon=y" >> .config
+          make defconfig
+          grep -q '^CONFIG_PACKAGE_luci-theme-carbon=y' .config
+          sed -i 's|option mediaurlbase /luci-static/lusion|option mediaurlbase /luci-static/carbon|' files/etc/config/luci
+          grep -q 'option mediaurlbase /luci-static/carbon' files/etc/config/luci
+          echo "[OK] Carbon 主题已选中，默认主题 = carbon"
+
       - name: 下载源码包
         run: |
           set -euo pipefail
@@ -198,4 +220,4 @@ jobs:
           path: /mnt/wrt/repo/bin/targets/zx279131/generic/*.itb
           if-no-files-found: error
           retention-days: 30
-# 243: enable SYSCTRL AXI/CCI coherency so MT7916 MCU DMA works
+# 243: SYSCTRL AXI/CCI coherency + Carbon default theme
