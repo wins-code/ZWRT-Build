@@ -79,6 +79,17 @@ jobs:
             target/linux/zx279131/image/boards/zte_f7600t.mk
           grep -q 'define Device/zte_f7600t' target/linux/zx279131/image/boards/zte_f7600t.mk
 
+      - name: 写入 243 PCIe 一致性修复补丁
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          mkdir -p target/linux/zx279131/patches-7.3
+          cp -v "$GITHUB_WORKSPACE/cfg/patches/243-pci-zx279131-cci-coherence.patch" \
+            target/linux/zx279131/patches-7.3/243-pci-zx279131-cci-coherence.patch
+          grep -q 'zp->sysctrl + 0x58' \
+            target/linux/zx279131/patches-7.3/243-pci-zx279131-cci-coherence.patch
+          ls -l target/linux/zx279131/patches-7.3/ | tail -5
+
       - name: 预置 LAN IP 192.168.8.2
         run: |
           set -euo pipefail
@@ -187,4 +198,4 @@ jobs:
           path: /mnt/wrt/repo/bin/targets/zx279131/generic/*.itb
           if-no-files-found: error
           retention-days: 30
-# Rebuild with pcie1 Gen2 DTS fix + LAN IP 192.168.8.2
+# 243: enable SYSCTRL AXI/CCI coherency so MT7916 MCU DMA works
