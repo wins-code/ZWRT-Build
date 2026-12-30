@@ -1,0 +1,32 @@
+From: F7600T-WiFi-Fix <noreply@localhost>
+Subject: [PATCH] pci: zx279131: program SYSCTRL AXI/CCI coherency regs for coherent DMA
+
+ZWRT's zx279131 PCIe host driver enables CCI S3 snoop and writes
+P0/P1_COHERENT but never programs SYSCTRL +0x58/+0x5c/+0x60/+0x64/
++0x70/+0x74 (0x20 = coherency/attribute enable for the SoC's AXI
+masters).  The DT declares the PCIe nodes dma-coherent, so the
+kernel performs no cache maintenance for PCIe device DMA; without
+these bits MT7916 (pcie1) can train and enumerate, but its MCU
+command/response DMA never reaches host memory coherently and the
+first MCU command (0x10 patch semaphore) times out, followed by the
+mt7915_mac_reset_work panic.
+
+PonWrt's working F7600T kernel (6.18.66) has exactly these six
+writes in zx279131_enable_cci(); everything else in the driver is
+byte-identical to ZWRT's 242-pci-zx279131-pcie.patch.
+
+--- a/drivers/pci/controller/dwc/pcie-zx279131.c
++++ b/drivers/pci/controller/dwc/pcie-zx279131.c
+@@ -87,6 +87,12 @@
+ 	writel(readl(zp->cci + ZX_CCI_S3_SNOOP) | 0x3,
+ 	       zp->cci + ZX_CCI_S3_SNOOP);
+ 	spin_unlock_irqrestore(&zx279131_pcie_lock, flags);
++	writel(0x20, zp->sysctrl + 0x58);
++	writel(0x20, zp->sysctrl + 0x5c);
++	writel(0x20, zp->sysctrl + 0x60);
++	writel(0x20, zp->sysctrl + 0x64);
++	writel(0x20, zp->sysctrl + 0x70);
++	writel(0x20, zp->sysctrl + 0x74);
+ 
+ 	for (i = 0; i < 1000; i++) {
+ 		if (!(readl(zp->cci + ZX_CCI_STATUS) & BIT(0)))
