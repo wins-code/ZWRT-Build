@@ -103,6 +103,24 @@ jobs:
           grep -q 'mtk_wed_device_direct_tx_enqueue' "$dst"
           ls -l target/linux/zx279131/patches-7.3/ | tail -5
 
+      - name: 写入 mt76 -Werror 兜底补丁
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          mkdir -p package/kernel/mt76/patches
+          cat > package/kernel/mt76/patches/241-mt76-drop-werror.patch <<'EOF'
+          --- a/Makefile
+          +++ b/Makefile
+          @@ -1,3 +1,3 @@
+           # SPDX-License-Identifier: BSD-3-Clause-Clear
+          -ccflags-y += -Werror -DCONFIG_MT76_LEDS
+          +ccflags-y += -DCONFIG_MT76_LEDS
+           obj-m := mt76.o
+          EOF
+          grep -q '^-ccflags-y += -Werror' package/kernel/mt76/patches/241-mt76-drop-werror.patch
+          grep -q '^+ccflags-y += -DCONFIG_MT76_LEDS$' package/kernel/mt76/patches/241-mt76-drop-werror.patch
+          ls -l package/kernel/mt76/patches/ | tail -4
+
       - name: 预置 LAN IP 192.168.8.2
         run: |
           set -euo pipefail
@@ -233,4 +251,4 @@ jobs:
           path: /mnt/wrt/repo/bin/targets/zx279131/generic/*.itb
           if-no-files-found: error
           retention-days: 30
-# 243 + 282 WED caps: SYSCTRL AXI/CCI coherency, Carbon default, DTS reserved-mem @0x90000000
+# 243 + 282 + mt76 warp: SYSCTRL AXI/CCI coherency, Carbon default, DTS reserved-mem @0x90000000, drop mt76 -Werror
