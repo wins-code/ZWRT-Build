@@ -20,7 +20,7 @@ jobs:
       BUILD_DIR: /mnt/wrt
       TZ: Asia/Shanghai
       UPSTREAM_REPO: fxfall/ZWRT
-      UPSTREAM_REF: next
+      UPSTREAM_REF: master
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
       CCACHE_MAXSIZE: 3G
