@@ -90,6 +90,19 @@ jobs:
             target/linux/zx279131/patches-7.3/243-pci-zx279131-cci-coherence.patch
           ls -l target/linux/zx279131/patches-7.3/ | tail -5
 
+      - name: 补齐 282 WED 声明补丁
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          src=target/linux/zte/patches-7.3/282-net-mediatek-wed-generic-provider-caps.patch
+          dst=target/linux/zx279131/patches-7.3/282-net-mediatek-wed-generic-provider-caps.patch
+          test -f "$src"
+          if [ ! -e "$dst" ]; then
+            cp -v "$src" "$dst"
+          fi
+          grep -q 'mtk_wed_device_direct_tx_enqueue' "$dst"
+          ls -l target/linux/zx279131/patches-7.3/ | tail -5
+
       - name: 预置 LAN IP 192.168.8.2
         run: |
           set -euo pipefail
@@ -220,4 +233,4 @@ jobs:
           path: /mnt/wrt/repo/bin/targets/zx279131/generic/*.itb
           if-no-files-found: error
           retention-days: 30
-# 243: SYSCTRL AXI/CCI coherency + Carbon default theme + DTS reserved-mem @0x90000000
+# 243 + 282 WED caps: SYSCTRL AXI/CCI coherency, Carbon default, DTS reserved-mem @0x90000000
