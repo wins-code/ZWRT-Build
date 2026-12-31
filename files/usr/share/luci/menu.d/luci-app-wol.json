@@ -1,0 +1,13 @@
+{
+	"admin/network/wol": {
+		"title": "网络唤醒",
+		"order": 55,
+		"action": {
+			"type": "view",
+			"path": "network/wol"
+		},
+		"depends": {
+			"acl": [ "luci-app-wol" ]
+		}
+	}
+}

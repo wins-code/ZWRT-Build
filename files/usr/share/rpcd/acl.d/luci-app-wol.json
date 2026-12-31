@@ -1,0 +1,19 @@
+{
+	"luci-app-wol": {
+		"description": "Wake-on-LAN: send magic packets and manage saved devices",
+		"read": {
+			"ubus": {
+				"uci": [ "changes", "get" ],
+				"luci.wolultra": [ "wake" ]
+			},
+			"uci": [ "wol" ]
+		},
+		"write": {
+			"ubus": {
+				"uci": [ "add", "apply", "confirm", "delete", "order", "set" ],
+				"luci.wolultra": [ "wake" ]
+			},
+			"uci": [ "wol" ]
+		}
+	}
+}
