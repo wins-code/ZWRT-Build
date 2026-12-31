@@ -121,6 +121,177 @@ jobs:
           grep -q '^+ccflags-y += -DCONFIG_MT76_LEDS$' package/kernel/mt76/patches/241-mt76-drop-werror.patch
           ls -l package/kernel/mt76/patches/ | tail -4
 
+      - name: 增加 persist 持久化分区并开启 jffs2/overlayfs
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          dts=target/linux/zx279131/files/arch/arm64/boot/dts/zte/zx279131-zte-f7600t.dts
+          test -f "$dts"
+          python3 - "$dts" <<'PYEOF'
+          import re, sys
+          p = sys.argv[1]
+          s = open(p, encoding='utf-8').read()
+          new = 'partition@8200000 {\n\t\t\t\tlabel = "plugin_data";\n\t\t\t\treg = <0x08200000 0x06d00000>;\n\t\t\t\tread-only;\n\t\t\t};\n\n\t\t\tpartition@ef00000 {\n\t\t\t\tlabel = "persist";\n\t\t\t\treg = <0x0ef00000 0x01000000>;\n\t\t\t};'
+          s2, n = re.subn(r'partition@8200000\s*\{[^}]*\};', new, s, count=1)
+          assert n == 1, "plugin_data partition block not found"
+          open(p, 'w', encoding='utf-8').write(s2)
+          PYEOF
+          grep -n -A4 'label = "plugin_data"' "$dts"
+          grep -n -A4 'label = "persist"' "$dts"
+          cfg=target/linux/zx279131/config-7.3
+          for opt in CONFIG_MTD_BLOCK=y CONFIG_JFFS2_FS=y CONFIG_JFFS2_FS_WRITEBUFFER=y CONFIG_JFFS2_FS_XATTR=y CONFIG_OVERLAY_FS=y; do
+            key=${opt%%=*}
+            sed -i "/^${key}=/d; /^# ${key} is not set/d" "$cfg"
+            echo "$opt" >> "$cfg"
+          done
+          grep -E '^CONFIG_(MTD_BLOCK|JFFS2_FS|JFFS2_FS_WRITEBUFFER|JFFS2_FS_XATTR|OVERLAY_FS)=' "$cfg"
+
+      - name: 写入 F7600T 配置持久化与恢复出厂脚本
+        run: |
+          set -euo pipefail
+          cd "$BUILD_DIR/repo"
+          bf=target/linux/zx279131/base-files
+          mkdir -p "$bf/lib/preinit" "$bf/etc/rc.button" "$bf/sbin"
+          cat > "$bf/lib/preinit/60_t60g_persist" <<'EOF'
+          #!/bin/sh
+          # ZWRT initramfs /etc configuration persistence (zte,f7600t + ruijie,t60g).
+          #
+          # The `persist` MTD partition holds a JFFS2 filesystem with the overlayfs
+          # upper/work directories for /etc. The rootfs in the initramfs stays the
+          # read-only lower layer: firmware defaults and scripts come from the FIT
+          # image, user config changes in /etc are stored in `persist`.
+
+          t60g_mount_persist() {
+          	local dev mp upper work
+
+          	case "$(board_name)" in
+          	ruijie,t60g|zte,f7600t) ;;
+          	*) return 0 ;;
+          	esac
+          	[ "$FAILSAFE" = "true" ] && return 0
+          	[ -n "$INITRAMFS" ] || return 0
+
+          	mp=/persist
+          	upper="$mp/etc-upper"
+          	work="$mp/etc-work"
+          	dev="$(find_mtd_part persist)"
+          	[ -n "$dev" ] || {
+          		echo "zwrt-persist: persist partition not found" >&2
+          		return 0
+          	}
+          	[ -b "$dev" ] || [ -c "$dev" ] || {
+          		echo "zwrt-persist: $dev missing" >&2
+          		return 0
+          	}
+
+          	mkdir -p "$mp"
+          	grep -q " $mp " /proc/mounts || {
+          		mount -t jffs2 "$dev" "$mp" || {
+          			echo "zwrt-persist: mount $dev on $mp failed" >&2
+          			return 0
+          		}
+          	}
+
+          	mkdir -p "$upper" "$work"
+          	if ! mount -t overlay overlay -o "lowerdir=/etc,upperdir=$upper,workdir=$work" /etc; then
+          		echo "zwrt-persist: overlay mount failed, retrying with clean workdir" >&2
+          		rm -rf "$work"/* 2>/dev/null
+          		mount -t overlay overlay -o "lowerdir=/etc,upperdir=$upper,workdir=$work" /etc || {
+          			echo "zwrt-persist: overlay retry failed, continuing without persistence" >&2
+          			return 0
+          		}
+          	fi
+          	echo "zwrt-persist: mounted $dev at $mp (overlay on /etc)" >&2
+          }
+
+          boot_hook_add preinit_main t60g_mount_persist
+          EOF
+          cat > "$bf/etc/rc.button/reset" <<'EOF'
+          #!/bin/sh
+
+          . /lib/functions.sh
+
+          OVERLAY="$( grep -E ' /(overlay|persist) ' /proc/mounts )"
+
+          case "$ACTION" in
+          pressed)
+          	[ -z "$OVERLAY" ] && return 0
+
+          	return 5
+          ;;
+          timeout)
+          	. /etc/diag.sh
+          	set_state failsafe
+          ;;
+          released)
+          	if [ "$SEEN" -lt 1 ]
+          	then
+          		echo "REBOOT" > /dev/console
+          		sync
+          		reboot
+          	elif [ "$SEEN" -ge 5 -a -n "$OVERLAY" ]
+          	then
+          		echo "FACTORY RESET" > /dev/console
+          		factoryreset -y && reboot &
+          	fi
+          ;;
+          esac
+
+          return 0
+          EOF
+          cat > "$bf/sbin/factoryreset" <<'EOF'
+          #!/bin/sh
+          # ZWRT F7600T initramfs-persist factory reset.
+          # Clears the /etc overlay saved on the `persist` MTD partition so the next
+          # boot comes up with the built-in defaults (still ZWRT, not stock firmware).
+
+          . /lib/functions.sh
+
+          FORCE=0
+          REBOOT=0
+          for a in "$@"; do
+          	case "$a" in
+          	-y|--yes) FORCE=1 ;;
+          	-r|--reboot) REBOOT=1 ;;
+          	esac
+          done
+
+          if [ "$FORCE" != "1" ]; then
+          	printf "Proceed with factory reset? (y/n) "
+          	read ans
+          	case "$ans" in
+          	y|Y) ;;
+          	*) exit 1 ;;
+          	esac
+          fi
+
+          if ! grep -q " /persist " /proc/mounts; then
+          	dev="$(find_mtd_part persist)"
+          	[ -n "$dev" ] && mkdir -p /persist && mount -t jffs2 "$dev" /persist 2>/dev/null
+          fi
+
+          if ! grep -q " /persist " /proc/mounts; then
+          	echo "factory reset: /persist not mounted" >&2
+          	exit 1
+          fi
+
+          rm -rf /persist/etc-upper /persist/etc-work
+          mkdir -p /persist/etc-upper /persist/etc-work
+          sync
+          echo "factory reset: persist config cleared"
+
+          if [ "$REBOOT" = "1" ]; then
+          	sync
+          	reboot
+          fi
+          exit 0
+          EOF
+          chmod 755 "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/factoryreset"
+          grep -q 'zte,f7600t' "$bf/lib/preinit/60_t60g_persist"
+          grep -q 'find_mtd_part persist' "$bf/sbin/factoryreset"
+          grep -q '/persist' "$bf/etc/rc.button/reset"
+          ls -l "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/factoryreset"
+
       - name: 预置 LAN IP 192.168.8.2
         run: |
           set -euo pipefail
@@ -251,4 +422,4 @@ jobs:
           path: /mnt/wrt/repo/bin/targets/zx279131/generic/*.itb
           if-no-files-found: error
           retention-days: 30
-# 243 + 282 + mt76 warp: SYSCTRL AXI/CCI coherency, Carbon default, DTS reserved-mem @0x90000000, drop mt76 -Werror
+# 243 + 282 + mt76 + persist: CCI coherency, Carbon default, reserved-mem @0x90000000, drop mt76 -Werror, persist partition + /etc overlay + factoryreset
