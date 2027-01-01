@@ -232,14 +232,22 @@ jobs:
           	elif [ "$SEEN" -ge 5 -a -n "$OVERLAY" ]
           	then
           		echo "FACTORY RESET" > /dev/console
-          		factoryreset -y && reboot &
+          		zwrt-factoryreset -y && reboot &
           	fi
           ;;
           esac
 
           return 0
           EOF
-          cat > "$bf/sbin/factoryreset" <<'EOF'
+          cat > "$bf/sbin/firstboot" <<'EOF'
+          #!/bin/sh
+          # ZWRT initramfs-persist: clear the /persist overlay before fstools fallback.
+          if [ -x /sbin/zwrt-factoryreset ]; then
+          	exec /sbin/zwrt-factoryreset "$@"
+          fi
+          exec /sbin/factoryreset "$@"
+          EOF
+          cat > "$bf/sbin/zwrt-factoryreset" <<'EOF'
           #!/bin/sh
           # ZWRT F7600T initramfs-persist factory reset.
           # Clears the /etc overlay saved on the `persist` MTD partition so the next
@@ -286,11 +294,12 @@ jobs:
           fi
           exit 0
           EOF
-          chmod 755 "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/factoryreset"
+          chmod 755 "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/zwrt-factoryreset" "$bf/sbin/firstboot"
           grep -q 'zte,f7600t' "$bf/lib/preinit/60_t60g_persist"
-          grep -q 'find_mtd_part persist' "$bf/sbin/factoryreset"
+          grep -q 'find_mtd_part persist' "$bf/sbin/zwrt-factoryreset"
+          grep -q 'zwrt-factoryreset' "$bf/sbin/firstboot"
           grep -q 'overlay|persist' "$bf/etc/rc.button/reset"
-          ls -l "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/factoryreset"
+          ls -l "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/zwrt-factoryreset" "$bf/sbin/firstboot"
 
       - name: 预置 LAN IP 192.168.8.2
         run: |
@@ -407,7 +416,7 @@ jobs:
           make -j"$(nproc)" PKG_GITBRANCH="" || make -j1 V=s PKG_GITBRANCH=""
 
       - name: 保存 dl + ccache 共享缓存
-        if: success()
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: |
