@@ -289,7 +289,7 @@ jobs:
           chmod 755 "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/factoryreset"
           grep -q 'zte,f7600t' "$bf/lib/preinit/60_t60g_persist"
           grep -q 'find_mtd_part persist' "$bf/sbin/factoryreset"
-          grep -q '/persist' "$bf/etc/rc.button/reset"
+          grep -q 'overlay|persist' "$bf/etc/rc.button/reset"
           ls -l "$bf/lib/preinit/60_t60g_persist" "$bf/etc/rc.button/reset" "$bf/sbin/factoryreset"
 
       - name: 预置 LAN IP 192.168.8.2
