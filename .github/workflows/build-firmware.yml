@@ -762,8 +762,8 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # cleanup 没有 checkout，必须显式指定仓库，否则 gh release/cache 命令无法确定目标仓库
       GH_REPO: ${{ github.repository }}
-      KEEP_ART: '3'
-      KEEP_REL: '3'
+      KEEP_ART: '2'
+      KEEP_REL: '2'
       # 共享 dl + ccache 缓存只留最近 1 份（单份约 3~5G，远低于 10G 仓库缓存上限）
       KEEP_CACHE: '1'
       DEVICES: ${{ needs.prepare.outputs.devices }}
